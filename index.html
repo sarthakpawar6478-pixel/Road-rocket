@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>html,body{margin:0;background:#333;touch-action:none}canvas{display:block;margin:0 auto;width:100%;max-width:400px;touch-action:none}</style></head>
+<body>
+<canvas id="c" width="400" height="600"></canvas>
+<div id="err" style="color:red;font:14px sans-serif;padding:8px"></div>
+<script>
+window.onerror=function(m,s,l){document.getElementById('err').textContent='Error: '+m+' line '+l};
+let ls;try{ls=window.localStorage;ls.getItem('x')}catch(e){ls={getItem(){return null},setItem(){}}}
+if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(a,b,w,h){this.rect(a,b,w,h)};
+const c=document.getElementById('c'),x=c.getContext('2d');
+const W=400,H=600,L=56,R=344,lane=(R-L)/3;
+let car={x:180,y:H-130,w:40,h:70},enemies=[],trees=[],off=0,speed=3,score=0,lives=3,dir=0,safe=0,shake=0,nextChime=500;
+let state='start',muted=false,best=+(ls.getItem('bestEasy')||0);
+for(let i=0;i<8;i++)trees.push({y:i*H/8,side:i%2,s:0.8+Math.random()*0.6});
+let A=null,engine=null,gain=null;
+function audio(){
+ if(A)return;
+ try{
+  A=new (window.AudioContext||window.webkitAudioContext)();
+  engine=A.createOscillator();gain=A.createGain();
+  engine.type='sawtooth';engine.frequency.value=60;gain.gain.value=0.03;
+  engine.connect(gain);gain.connect(A.destination);engine.start();
+ }catch(e){A=null}
+}
+function beep(f,d,type,v){
+ if(!A||muted)return;
+ const o=A.createOscillator(),g=A.createGain();
+ o.type=type||'sine';o.frequency.value=f;g.gain.value=v||0.15;
+ g.gain.exponentialRampToValueAtTime(0.001,A.currentTime+d);
+ o.connect(g);g.connect(A.destination);o.start();o.stop(A.currentTime+d);
+}
+function crash(){
+ if(!A||muted)return;
+ const n=Math.floor(A.sampleRate*0.3),b=A.createBuffer(1,n,A.sampleRate),d=b.getChannelData(0);
+ for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*(1-i/n);
+ const s=A.createBufferSource(),g=A.createGain();g.gain.value=0.4;
+ s.buffer=b;s.connect(g);g.connect(A.destination);s.start();
+}
+function start(){enemies=[];speed=3;score=0;lives=3;nextChime=500;safe=0;car.x=180;state='play'}
+function press(cx,cy){
+ audio();
+ const r=c.getBoundingClientRect(),px=(cx-r.left)*W/r.width,py=(cy-r.top)*H/r.height;
+ if(px>W-60&&py<45){muted=!muted;return}
+ if(state!='play'){start();return}
+ dir=px<W/2?-1:1;
+}
+c.addEventListener('touchstart',e=>{e.preventDefault();press(e.touches[0].clientX,e.touches[0].clientY)},{passive:false});
+c.addEventListener('touchend',()=>dir=0);
+c.addEventListener('mousedown',e=>press(e.clientX,e.clientY));
+c.addEventListener('mouseup',()=>dir=0);
+onkeydown=e=>{audio();if(state!='play'){start();return}if(e.key=='ArrowLeft')dir=-1;if(e.key=='ArrowRight')dir=1};
+onkeyup=()=>dir=0;
+setInterval(()=>{if(state=='play'&&enemies.length<2)enemies.push({x:L+Math.floor(Math.random()*3)*lane+lane/2-20,y:-90,w:40,h:70,col:'hsl('+Math.floor(Math.random()*360)+',70%,50%)'})},1800);
+function drawCar(o,col){
+ x.fillStyle='rgba(0,0,0,0.3)';x.fillRect(o.x+4,o.y+6,o.w,o.h);
+ x.fillStyle=col;x.beginPath();x.roundRect(o.x,o.y,o.w,o.h,8);x.fill();
+ x.fillStyle='rgba(255,255,255,0.18)';x.fillRect(o.x+o.w/2-3,o.y,6,o.h);
+ x.fillStyle='#bde3ff';x.fillRect(o.x+6,o.y+14,o.w-12,14);
+ x.fillStyle='#223';x.fillRect(o.x+6,o.y+46,o.w-12,10);
+ x.fillStyle='#000';
+ x.fillRect(o.x-4,o.y+8,5,16);x.fillRect(o.x+o.w-1,o.y+8,5,16);
+ x.fillRect(o.x-4,o.y+46,5,16);x.fillRect(o.x+o.w-1,o.y+46,5,16);
+ x.fillStyle='#ffe066';x.fillRect(o.x+4,o.y+1,7,4);x.fillRect(o.x+o.w-11,o.y+1,7,4);
+}
+function tree(px,py,s){
+ x.fillStyle='#5a3a1a';x.fillRect(px-3*s,py,6*s,14*s);
+ x.fillStyle='#1f6b2a';x.beginPath();x.arc(px,py-4*s,16*s,0,7);x.fill();
+ x.fillStyle='#2c8a3a';x.beginPath();x.arc(px-4*s,py-8*s,9*s,0,7);x.fill();
+}
+function loop(){
+ x.fillStyle='#3a9a3a';x.fillRect(0,0,W,H);
+ x.save();
+ if(shake>0){x.translate((Math.random()-0.5)*shake,(Math.random()-0.5)*shake);shake--}
+ x.fillStyle='#444';x.fillRect(L,0,R-L,H);
+ x.fillStyle='#fff';x.fillRect(L-5,0,5,H);x.fillRect(R,0,5,H);
+ off=(off+speed)%60;
+ for(let i=1;i<3;i++)for(let y=-60;y<H;y+=60)x.fillRect(L+lane*i-2,y+off,4,30);
+ trees.forEach(t=>{
+  t.y+=speed*0.9;if(t.y>H+40){t.y=-40;t.s=0.8+Math.random()*0.6}
+  tree(t.side?R+(W-R)/2+6:L/2-6,t.y,t.s);
+ });
+ if(state=='play'){
+  car.x+=dir*5;car.x=Math.max(L+4,Math.min(R-car.w-4,car.x));
+  speed=Math.min(6,speed+0.0005);score+=speed/10;
+  if(score>=nextChime){beep(880,0.25,'triangle');beep(1320,0.3,'triangle',0.1);nextChime+=500}
+  if(safe>0)safe--;
+  enemies.forEach(e=>{e.y+=speed*0.5;
+   if(!e.hit&&safe==0&&e.x<car.x+car.w&&e.x+e.w>car.x&&e.y<car.y+car.h&&e.y+e.h>car.y){
+    e.hit=true;lives--;safe=90;shake=15;crash();
+    if(lives<=0){state='over';best=Math.max(best,Math.floor(score));ls.setItem('bestEasy',best)}}});
+  enemies=enemies.filter(e=>e.y<H+100);
+  if(engine)engine.frequency.value=50+speed*18;
+  if(gain)gain.gain.value=muted?0:0.03;
+ }else if(gain)gain.gain.value=0;
+ enemies.forEach(e=>drawCar(e,e.col));
+ if(safe%10<5)drawCar(car,state=='over'?'#888':'#e02020');
+ x.restore();
+ x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,0,W,42);
+ x.fillStyle='#fff';x.font='bold 15px sans-serif';
+ x.fillText('Score '+Math.floor(score),10,26);
+ x.fillText('Best '+best,110,26);
+ x.fillText('Jaan '+lives,200,26);
+ x.fillText(muted?'OFF':'ON',W-40,26);
+ if(state!='play'){
+  x.fillStyle='rgba(0,0,0,0.6)';x.fillRect(0,H/2-90,W,180);
+  x.fillStyle='#ffd23f';x.font='bold 32px sans-serif';x.textAlign='center';
+  x.fillText(state=='start'?'Gaadi Race':'Khel Khatam!',W/2,H/2-35);
+  x.fillStyle='#fff';x.font='18px sans-serif';
+  if(state=='over')x.fillText('Score: '+Math.floor(score),W/2,H/2);
+  x.fillText('Shuru karne ke liye tap karo',W/2,H/2+40);
+  x.font='14px sans-serif';
+  x.fillText('Left tap: baayen, right tap: daayen',W/2,H/2+68);
+  x.textAlign='left';
+ }
+ requestAnimationFrame(loop);
+}
+loop();
+</script></body></html>
